@@ -91,7 +91,7 @@ class Instagram_rapid_api
 
     protected function request(string $path, array $query = []): array
     {
-        if ($this->key === '' || $this->host === '') return $this->failure('Konfigurasi Instagram RapidAPI belum lengkap.', 'config');
+        if ($this->key === '' || $this->host === '') return $this->failure('Konfigurasi Instagram RapidAPI belum lengkap (INSTAGRAM_RAPIDAPI_KEY).', 'config');
         $url = 'https://' . $this->host . $path . (empty($query) ? '' : '?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986));
         $curl = curl_init($url);
         curl_setopt_array($curl, [CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => true,
