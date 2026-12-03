@@ -986,160 +986,6 @@ class Template
     }
 
     /**
-     * Parse ScrapingBot tiktokProfile response into standard data structure
-     *
-     * @param array $data Raw ScrapingBot tiktokProfile response
-     * @return array ['account_id' => ..., 'profile' => [...], 'posts' => [...]]
-     */
-    function parseTiktokProfileResponse($data)
-    {
-        $result = [
-            'profile' => [
-                'account_id'  => '',
-                'follower'    => 0,
-                'media_count' => 0,
-                'img'         => '',
-                'full_name'   => '',
-            ],
-            'posts' => [],
-        ];
-
-        if (empty($data)) {
-            return $result;
-        }
-
-        // ScrapingBot may return a flat array of video objects with embedded profile info
-        // Save the full array as posts BEFORE unwrapping to a single item
-        $allPosts = [];
-        if (isset($data[0]) && is_array($data[0])) {
-            $allPosts = $data;
-
-            $profileItem = null;
-            foreach ($data as $item) {
-                if (is_array($item) && ($item['type'] ?? null) === 'profile') {
-                    $profileItem = $item;
-                    break;
-                }
-            }
-            $data = $profileItem ?? $data[0];
-        }
-
-        // Some providers wrap profile details under "profile"
-        if (isset($data['profile']) && is_array($data['profile'])) {
-            // Preserve any posts array if present at top level
-            $profile = $data['profile'];
-            if (empty($profile['top_videos']) && !empty($data['top_videos'])) {
-                $profile['top_videos'] = $data['top_videos'];
-            }
-            if (empty($profile['videos']) && !empty($data['videos'])) {
-                $profile['videos'] = $data['videos'];
-            }
-            if (empty($profile['top_videos']) && !empty($data['posts'])) {
-                $profile['top_videos'] = $data['posts'];
-            }
-            $data = $profile;
-        }
-
-        // Parse profile info
-        $result['profile']['account_id']  = strval($data['sec_uid'] ?? ($data['secu_id'] ?? ($data['influencer_id'] ?? ($data['id'] ?? ''))));
-        $result['profile']['follower']    = intval($data['follower_count'] ?? ($data['followers'] ?? ($data['follower'] ?? 0)));
-        $result['profile']['media_count'] = intval($data['videos_count'] ?? ($data['video_count'] ?? 0));
-        $result['profile']['img']         = strval($data['avatar'] ?? ($data['profile_pic_url_hd'] ?? ($data['avatar_thumb'] ?? '')));
-        $result['profile']['full_name']   = strval($data['nickname'] ?? ($data['unique_id'] ?? ''));
-
-        // Parse video stats from top_videos — use saved $allPosts as fallback for flat array format
-        $videos = $data['top_videos'] ?? ($data['videos'] ?? ($allPosts ?: []));
-        $videos = array_slice($videos, 0, 10);
-
-        foreach ($videos as $k => $v) {
-            $result['posts'][$k] = [
-                'like'    => intval($v['diggCount'] ?? ($v['likes'] ?? 0)),
-                'share'   => intval($v['shareCount'] ?? ($v['shares'] ?? 0)),
-                'comment' => intval($v['commentCount'] ?? ($v['comments'] ?? 0)),
-                'collect' => intval($v['collectCount'] ?? ($v['saves'] ?? 0)),
-                'view'    => intval($v['playCount'] ?? ($v['views'] ?? 0)),
-            ];
-        }
-
-        return $result;
-    }
-
-    /**
-     * Parse ScrapingBot instagramProfile response into standard data structure
-     *
-     * @param array $data Raw ScrapingBot instagramProfile response
-     * @return array ['profile' => [...], 'posts' => [...]]
-     */
-    function parseInstagramProfileResponse($data)
-    {
-        $result = [
-            'profile' => [
-                'account_id'  => '',
-                'follower'    => 0,
-                'media_count' => 0,
-                'img'         => '',
-                'full_name'   => '',
-            ],
-            'posts' => [],
-        ];
-
-        if (empty($data)) {
-            return $result;
-        }
-
-        // ScrapingBot sometimes returns a flat array of post objects with embedded profile info
-        // Save the full array as posts BEFORE unwrapping to a single item
-        $allPosts = [];
-        if (isset($data[0]) && is_array($data[0])) {
-            $allPosts = $data;
-
-            $profileItem = null;
-            foreach ($data as $item) {
-                if (is_array($item) && ($item['type'] ?? null) === 'profile') {
-                    $profileItem = $item;
-                    break;
-                }
-            }
-            $data = $profileItem ?? $data[0];
-        }
-
-        // Some providers wrap profile details under "profile"
-        if (isset($data['profile']) && is_array($data['profile'])) {
-            $profile = $data['profile'];
-            if (empty($profile['posts']) && !empty($data['posts'])) {
-                $profile['posts'] = $data['posts'];
-            }
-            $data = $profile;
-        }
-
-        // Parse profile info — check ScrapingBot field names first, then legacy names
-        $result['profile']['account_id']  = strval($data['author_id'] ?? ($data['id'] ?? ($data['pk'] ?? '')));
-        $result['profile']['follower']    = intval($data['follower_count'] ?? ($data['followers'] ?? 0));
-        $result['profile']['media_count'] = intval($data['posts_count'] ?? ($data['post_count'] ?? ($data['media_count'] ?? 0)));
-        $result['profile']['img']         = strval($data['profile_image_link'] ?? ($data['profile_picture'] ?? ($data['profile_pic_url'] ?? '')));
-        $result['profile']['full_name']   = strval($data['profile_name'] ?? ($data['full_name'] ?? ($data['username'] ?? '')));
-
-        // Parse post stats — use saved $allPosts as fallback for flat array format
-        $posts = $data['posts'] ?? ($data['edge_owner_to_timeline_media']['edges'] ?? ($allPosts ?: []));
-        $posts = array_slice($posts, 0, 12);
-
-        foreach ($posts as $k => $v) {
-            // Handle nested edge format
-            $node = $v['node'] ?? $v;
-
-            $result['posts'][$k] = [
-                'like'    => intval($node['like_count'] ?? ($node['edge_media_preview_like']['count'] ?? ($node['likes'] ?? 0))),
-                'share'   => 0, // Instagram doesn't expose share count
-                'comment' => intval($node['comment_count'] ?? ($node['edge_media_to_comment']['count'] ?? ($node['comments'] ?? 0))),
-                'collect' => 0, // Instagram doesn't expose save count publicly
-                'view'    => intval($node['video_view_count'] ?? ($node['views'] ?? 0)),
-            ];
-        }
-
-        return $result;
-    }
-
-    /**
      * Insert a scraping queue item for async processing
      *
      * @param string $entityType  'influencer', 'influencer_dummy', or 'endorse'
@@ -1152,7 +998,6 @@ class Template
     function enqueue_scrape($entityType, $entityId, $type, $url, $priority = 5)
     {
         $CI =& get_instance();
-        $params = null;
         if ($type === 'Threads') {
             $link = trim((string) $url);
             if (!preg_match('#^https?://(?:www\\.)?threads\\.(?:com|net)/@[^/]+/?#i', $link)) {
@@ -1160,10 +1005,6 @@ class Template
             }
             $params = ['scraper' => 'threadsProfile', 'params' => ['link' => $link]];
         } else {
-            $CI->load->library('scrapingbot');
-            $params = $CI->scrapingbot->buildScrapeParams($type, $url);
-        }
-        if (!$params) {
             return ['status' => false, 'msg' => 'Platform atau URL tidak valid'];
         }
 
@@ -1196,7 +1037,7 @@ class Template
      * Process a completed scraping queue result and update the entity
      *
      * @param array $queueItem  The scraping_queue row
-     * @param array $resultData Parsed ScrapingBot response data
+     * @param array $resultData Parsed scraper response data
      * @return bool
      */
     function process_scrape_result($queueItem, $resultData)
@@ -1208,23 +1049,13 @@ class Template
         $scraper = $queueItem['scraper'];
 
         // Parse the response based on scraper type
-        if ($scraper === 'tiktokProfile') {
-            $parsed = $this->parseTiktokProfileResponse($resultData);
-        } elseif ($scraper === 'instagramProfile') {
-            $parsed = $this->parseInstagramProfileResponse($resultData);
-        } elseif ($scraper === 'threadsProfile') {
+        if ($scraper === 'threadsProfile') {
             $parsed = $this->parseThreadsScraperProfileResponse($resultData);
         } else {
             return false;
         }
 
         $table = ($entityType === 'influencer_dummy') ? 'influencer_dummy' : $entityType;
-
-        // Guard: don't overwrite good data with empty/zero results
-        if ($scraper !== 'threadsProfile' && empty($parsed['profile']['account_id']) && $parsed['profile']['follower'] <= 0) {
-            log_message('error', "Social profile scrape empty for {$entityType}#{$entityId}, skipping update");
-            return false;
-        }
 
         // Update profile data
         $profileUpdate = [
@@ -1233,12 +1064,6 @@ class Template
             'updated_at'  => date('Y-m-d H:i:s'),
             'updated_by'  => '1', // system
         ];
-        // The scraper account UUID is not a platform-native account ID; preserve the
-        // existing local identifiers and image for Threads.
-        if ($scraper !== 'threadsProfile') {
-            $profileUpdate['account_id'] = $parsed['profile']['account_id'];
-            $profileUpdate['img'] = $parsed['profile']['img'];
-        }
 
         if (!empty($parsed['profile']['full_name'])) {
             $profileUpdate['full_name'] = $parsed['profile']['full_name'];
@@ -1673,7 +1498,7 @@ class Template
                 $response["data"]["content_id"] = $content_id;
                 $response["data"]["media_type"] = $this->detect_tiktok_media_type_from_url($url);
 
-                // ScrapingBot/direct-HTML scrape is unreliable; RapidAPI is the mandated path.
+                // direct-HTML scrape is unreliable; RapidAPI is the mandated path.
                 $prefer = $this->preferRapidApiForTiktok($preferRapidApi);
                 $scrapeEnabled = $this->isTiktokScrapeEnabled();
                 $detailUrl = $this->buildTiktokDetailUrl($url);

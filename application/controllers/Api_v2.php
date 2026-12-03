@@ -7469,19 +7469,18 @@ class Api_v2 extends CI_Controller
     }
 
     // =====================================================================
-    // ScrapingBot Queue Cronjobs
+    // Scraping Queue Cronjobs (Threads)
     // =====================================================================
 
     /**
-     * Cronjob A - Submit pending scrape jobs to ScrapingBot
+     * Cronjob A - Submit pending scrape jobs to the Threads scraper
      * Runs every 5 minutes
-     * Picks pending queue items, POSTs to ScrapingBot, stores responseId
+     * Picks pending queue items, creates the remote account/job, stores job id
      */
     function cronjob_scraping_submit()
     {
         header('Content-Type: application/json; charset=utf-8');
 
-        $this->load->library('scrapingbot');
         $this->load->library('Threads_scraper_api');
         $this->load->model('mymodel');
 
@@ -7523,7 +7522,13 @@ class Api_v2 extends CI_Controller
                     continue;
                 }
             } else {
-                $result = $this->scrapingbot->startScrape($item['scraper'], $params);
+                $this->db->update('scraping_queue', [
+                    'status'        => 'failed',
+                    'error_message' => 'Unsupported scraper: ' . $item['scraper'],
+                    'completed_at'  => date('Y-m-d H:i:s'),
+                ], ['id' => $item['id']]);
+                $errors[] = "Item #{$item['id']}: unsupported scraper";
+                continue;
             }
 
             if ($result['status'] && !empty($result['responseId'])) {
@@ -7552,7 +7557,7 @@ class Api_v2 extends CI_Controller
             'submitted' => $submitted,
             'total'     => count($items),
             'errors'    => $errors,
-            'msg'       => "$submitted of " . count($items) . " items submitted to ScrapingBot",
+            'msg'       => "$submitted of " . count($items) . " items submitted",
         ]);
         die;
     }
@@ -7567,7 +7572,6 @@ class Api_v2 extends CI_Controller
         $monitor = $this->cron_monitor_start('cronjob_scraping_poll');
         header('Content-Type: application/json; charset=utf-8');
 
-        $this->load->library('scrapingbot');
         $this->load->library('Threads_scraper_api');
         $this->load->model('mymodel');
 
@@ -7649,43 +7653,12 @@ class Api_v2 extends CI_Controller
                 continue;
             }
 
-            $result = $this->scrapingbot->pollResult($item['scraper'], $item['response_id']);
-
-            if ($result['status'] === 'success') {
-                // Store result data
-                $this->db->update('scraping_queue', [
-                    'status'       => 'completed',
-                    'result_data'  => json_encode($result['data']),
-                    'completed_at' => date('Y-m-d H:i:s'),
-                    'attempts'     => intval($item['attempts']) + 1,
-                ], ['id' => $item['id']]);
-
-                // Process the result and update the entity
-                $item['result_data'] = json_encode($result['data']);
-                $this->template->process_scrape_result($item, $result['data']);
-
-                $completed++;
-
-            } elseif ($result['status'] === 'pending') {
-                // Still processing, increment attempts
-                $this->db->update('scraping_queue', [
-                    'attempts' => intval($item['attempts']) + 1,
-                ], ['id' => $item['id']]);
-                $pending++;
-
-            } else {
-                // Error
-                $attempts = intval($item['attempts']) + 1;
-                $newStatus = ($attempts >= intval($item['max_attempts'])) ? 'failed' : 'submitted';
-
-                $this->db->update('scraping_queue', [
-                    'attempts'      => $attempts,
-                    'status'        => $newStatus,
-                    'error_message' => $result['msg'],
-                    'completed_at'  => ($newStatus === 'failed') ? date('Y-m-d H:i:s') : null,
-                ], ['id' => $item['id']]);
-                $failed++;
-            }
+            $this->db->update('scraping_queue', [
+                'status'        => 'failed',
+                'error_message' => 'Unsupported scraper: ' . $item['scraper'],
+                'completed_at'  => date('Y-m-d H:i:s'),
+            ], ['id' => $item['id']]);
+            $failed++;
         }
 
         echo json_encode([
@@ -7814,7 +7787,7 @@ class Api_v2 extends CI_Controller
 
     /**
      * Compatibility cron route for synchronous supported social-profile sync.
-     * Replaces ScrapingBot for TikTok and Instagram. Threads uses scraping_queue.
+     * Threads uses scraping_queue.
      * Same 4-tier priority logic, processes max 20 per run with 300ms delay
      */
     function cronjob_tiktok_sync()
