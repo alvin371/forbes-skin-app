@@ -14,7 +14,7 @@ class Threads_scraper_api
 
     public function __construct(array $config = [])
     {
-        $this->baseUrl = rtrim(trim((string) ($config['base_url'] ?? env('SOCIAL_SCRAPER_BASE_URL', ''))), '/');
+        $this->baseUrl = rtrim(trim((string) ($config['base_url'] ?? (env('SOCIAL_SCRAPER_BASE_URL') ?: 'https://scrap.acnenosystem.com'))), '/');
         $this->apiKey  = trim((string) ($config['api_key'] ?? env('SOCIAL_SCRAPER_API_KEY', '')));
         $this->timeout = max(5, (int) ($config['timeout'] ?? env('SOCIAL_SCRAPER_TIMEOUT', 20)));
     }

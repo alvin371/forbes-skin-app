@@ -1467,7 +1467,7 @@ class Endorse extends BaseController
 
     /**
      * On-demand metric fetch for one optimization endorse. Fetches synchronously via RapidAPI
-     * (ScrapingBot/cron-independent) and writes the frozen snapshot immediately:
+     * (cron-independent) and writes the frozen snapshot immediately:
      *  - initial baseline if not yet captured;
      *  - final + growth when System Status = Completed and final not yet captured.
      * Returns the fresh metric values so the edit page can repaint without reload.
