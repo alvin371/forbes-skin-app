@@ -13,6 +13,7 @@ class EndorseRefreshV2Coordinator
 {
     const CONTRACT_VERSION = 2;
     const PROVIDER_KEY_RAPIDAPI = 'rapidapi';
+    // Key name predates SocialHolmes; it now covers every Instagram provider.
     const PROVIDER_KEY_INSTAGRAM = 'instagram_rapidapi';
     const PROVIDER_KEY_THREADS = 'threads_graph';
     const OWNER_CRON = 'cron';
@@ -782,13 +783,18 @@ class EndorseRefreshV2Coordinator
         if ($providerKey === self::PROVIDER_KEY_THREADS && $errorClass === Endorse_sync::ERR_CONFIG) {
             return ['systemic' => false, 'reason_code' => 'threads_token_invalid', 'state' => 'closed', 'open_seconds' => 0];
         }
-        // Instagram RapidAPI auths per-key, so 401/403 means the shared key is dead.
+        // Instagram providers (SocialHolmes, RapidAPI fallback) auth per-key, so a config
+        // class or 401/403 means the shared key is missing or dead. Open for a bounded
+        // window: a probe after it closes the circuit once .env is fixed. An unbounded
+        // open never closed, because no call could get through to succeed.
+        if ($providerKey === self::PROVIDER_KEY_INSTAGRAM
+            && ($errorClass === Endorse_sync::ERR_CONFIG
+                || in_array(intval($response['http_status'] ?? 0), [401, 402, 403], true))) {
+            return ['systemic' => true, 'reason_code' => 'provider_auth_failed', 'state' => 'open', 'open_seconds' => 300];
+        }
         // TikTok RapidAPI can return item-level 403s (private/region-locked video);
         // those must not open the whole provider circuit.
-        if (($providerKey === self::PROVIDER_KEY_INSTAGRAM
-                && ($errorClass === Endorse_sync::ERR_CONFIG
-                    || in_array(intval($response['http_status'] ?? 0), [401, 403], true)))
-            || in_array($reason, ['fallback_auth_failed', 'worker_auth_invalid'], true)
+        if (in_array($reason, ['fallback_auth_failed', 'worker_auth_invalid'], true)
             || strpos($msg, 'unauthorized') !== false
             || strpos($msg, 'forbidden') !== false) {
             return ['systemic' => true, 'reason_code' => 'provider_auth_failed', 'state' => 'open', 'open_seconds' => null];

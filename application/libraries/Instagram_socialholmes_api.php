@@ -134,7 +134,7 @@ class Instagram_socialholmes_api extends Instagram_rapid_api
 
     protected function call(string $method, string $path = '', array $body = []): array
     {
-        if ($this->key === '' || $this->baseUrl === '') return $this->failure('Konfigurasi SocialHolmes belum lengkap.', 'config');
+        if ($this->key === '' || $this->baseUrl === '') return $this->failure('Konfigurasi SocialHolmes belum lengkap (SOCIALHOLMES_API_KEY).', 'config');
         $curl = curl_init($this->baseUrl . $path);
         $headers = ['Accept: application/json', 'Authorization: Bearer ' . $this->key];
         $options = [CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 10, CURLOPT_TIMEOUT => 30];
