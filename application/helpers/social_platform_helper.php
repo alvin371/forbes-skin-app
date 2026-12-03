@@ -82,15 +82,14 @@ if (!function_exists('platform_requires_username_from_url')) {
     /**
      * Whether the creator username can be read straight out of a content URL.
      *
-     * TikTok (/@user/video/...) and Threads (/@user/post/...) carry the username
-     * in the path, so the influencer is resolved by reverse-lookup. Instagram post
-     * URLs (/p/SHORTCODE, /reel/SHORTCODE) do not, so the influencer must come from
-     * the form selection instead.
+     * Only TikTok resolves the influencer by reverse-lookup of /@user/video/...
+     * Every other platform takes the influencer from the form selection, so one
+     * influencer can own several posts (Threads only uses its URL handle as a
+     * fallback when no influencer is selected).
      */
     function platform_requires_username_from_url($platform)
     {
-        $key = trim((string) $platform);
-        return strcasecmp($key, 'Tiktok') === 0 || strcasecmp($key, 'Threads') === 0;
+        return strcasecmp(trim((string) $platform), 'Tiktok') === 0;
     }
 }
 
