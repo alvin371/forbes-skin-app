@@ -42,11 +42,13 @@ final class EndorseRefreshProviderTransitionTest extends TestCase
     public function testInstagramConfigClassOpensSystemicCircuit(): void
     {
         $transition = $this->transition(
-            ['status' => false, 'msg' => 'Konfigurasi Instagram RapidAPI belum lengkap.', 'error_class' => Endorse_sync::ERR_CONFIG],
+            ['status' => false, 'msg' => 'Konfigurasi SocialHolmes belum lengkap.', 'error_class' => Endorse_sync::ERR_CONFIG],
             EndorseRefreshV2Coordinator::PROVIDER_KEY_INSTAGRAM,
         );
 
         $this->assertTrue($transition['systemic']);
+        // Bounded, so the circuit recovers by itself once the key is configured.
+        $this->assertSame(300, $transition['open_seconds']);
     }
 
     public function testThreadsConfigClassIsPerInfluencerNotSystemic(): void
