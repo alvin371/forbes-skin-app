@@ -2693,7 +2693,7 @@ class Endorse extends BaseController
         if ($dt['link_upload']) {
             $dt['status_endorse'] = 'Posted Content';
 
-            $resolved = $this->resolve_link_upload_influencer($dt, $is_optimization, $old_link_upload, (int) $id);
+            $resolved = $this->resolve_link_upload_influencer($dt, $old_link_upload, (int) $id);
             if (!$resolved['status']) {
                 echo $this->template->alert_danger($resolved['msg']);
                 die;
@@ -3165,13 +3165,13 @@ class Endorse extends BaseController
     /**
      * Resolve the influencer behind a submitted content link and run the duplicate guard.
      *
-     * Platforms whose content URL carries the username (TikTok, Threads) are resolved by
-     * reverse-lookup on influencer.username. Instagram post URLs (/p/, /reel/) have no
-     * username, so the influencer selected in the form is trusted instead.
+     * TikTok is resolved by reverse-lookup of the URL username on influencer.username.
+     * Every other platform trusts the influencer selected in the form (Threads falls back
+     * to the URL username when none is selected), so one influencer can own many posts.
      *
      * Returns ['status' => bool, 'msg' => string, 'dt' => array].
      */
-    private function resolve_link_upload_influencer(array $dt, $is_optimization, $old_link_upload = '', $current_endorse_id = 0)
+    private function resolve_link_upload_influencer(array $dt, $old_link_upload = '', $current_endorse_id = 0)
     {
         $this->load->helper('social_platform');
 
@@ -3211,58 +3211,38 @@ class Endorse extends BaseController
             return ['status' => true, 'msg' => '', 'dt' => $dt];
         }
 
-        if (strcasecmp($platform, 'Instagram') === 0) {
-            // Instagram post URLs carry no username; trust the selected influencer.
-            $id_data = $dt['influencer'] ?? '';
-            if (!$id_data) {
-                return [
-                    'status' => false,
-                    'msg' => "Pilih influencer terlebih dahulu untuk link Instagram.",
-                    'dt' => $dt,
-                ];
+        // Every other platform: one influencer may own many posts, so trust the
+        // influencer selected in the form instead of deriving it from the link.
+        $id_data = $dt['influencer'] ?? '';
+        $detail = $id_data ? $this->mymodel->selectDataOne('influencer', ['id' => $id_data]) : null;
+
+        if (!$detail) {
+            // Threads links carry the handle: fall back to it when nothing was selected.
+            $usernameFromUrl = extract_username_from_content_url($link_upload, $platform);
+            if (!$id_data && $usernameFromUrl !== '') {
+                $detail = $this->mymodel->selectDataOne('influencer', ['username' => $usernameFromUrl]);
             }
-
-            $detail = $this->mymodel->selectDataOne('influencer', ['id' => $id_data]);
-            if (!$detail) {
-                return [
-                    'status' => false,
-                    'msg' => "Influencer yang dipilih tidak ditemukan.",
-                    'dt' => $dt,
-                ];
-            }
-
-            $dt['influencer'] = $detail['id'];
-            $dt['nama_creator'] = strval($detail['username']);
-
-            if ($link_changed) {
-                $duplicate_check = $this->validate_duplicate_content_link($link_upload, $platform, (int) $current_endorse_id);
-                if (!$duplicate_check['status']) {
-                    return ['status' => false, 'msg' => $duplicate_check['msg'], 'dt' => $dt];
-                }
-            }
-
-            return ['status' => true, 'msg' => '', 'dt' => $dt];
         }
 
-        if ($is_optimization) {
-            // Non-auto-fetch optimization link (placeholder platform): metrics entered
-            // manually, no username extraction or duplicate check.
-            $id_data = $dt['influencer'] ?? '';
-            if ($id_data) {
-                $detail = $this->mymodel->selectDataOne('influencer', ['id' => $id_data]);
-                if ($detail) {
-                    $dt['nama_creator'] = strval($detail['username']);
-                }
-            }
-
-            return ['status' => true, 'msg' => '', 'dt' => $dt];
+        if (!$detail) {
+            return [
+                'status' => false,
+                'msg' => $id_data ? "Influencer yang dipilih tidak ditemukan." : "Pilih influencer terlebih dahulu.",
+                'dt' => $dt,
+            ];
         }
 
-        return [
-            'status' => false,
-            'msg' => "Link upload tidak valid atau tidak dapat mengambil username.",
-            'dt' => $dt,
-        ];
+        $dt['influencer'] = $detail['id'];
+        $dt['nama_creator'] = strval($detail['username']);
+
+        if ($link_changed) {
+            $duplicate_check = $this->validate_duplicate_content_link($link_upload, $platform, (int) $current_endorse_id);
+            if (!$duplicate_check['status']) {
+                return ['status' => false, 'msg' => $duplicate_check['msg'], 'dt' => $dt];
+            }
+        }
+
+        return ['status' => true, 'msg' => '', 'dt' => $dt];
     }
 
     public function store()
@@ -3299,7 +3279,7 @@ class Endorse extends BaseController
         if ($dt['link_upload']) {
             $dt['status_endorse'] = 'Posted Content';
 
-            $resolved = $this->resolve_link_upload_influencer($dt, $is_optimization);
+            $resolved = $this->resolve_link_upload_influencer($dt);
             if (!$resolved['status']) {
                 echo $this->template->alert_danger($resolved['msg']);
                 die;

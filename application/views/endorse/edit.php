@@ -155,7 +155,7 @@
 			<label for="">Platform</label>
 			<select type="text" class="form-control" name="dt[platform]">
 				<?php
-				$arr = array("Tiktok", "Instagram", "Threads", "Twitter", "Youtube");
+				$arr = array("Tiktok", "Instagram", "Threads", "Twitter", "Youtube", "Facebook");
 				foreach ($arr as $v2) {
 					$text = $data['platform'] == $v2 ? 'selected' : '';
 					echo "<option $text value='$v2'>$v2</option>";
@@ -280,7 +280,7 @@
 		<div class="col-md-6">
 			<label for="">Link Upload</label>
 			<input type="text" class="form-control" name="dt[link_upload]" value="<?= $data['link_upload'] ?>">
-			<small class="form-text text-muted">Gunakan link konten langsung: TikTok `/video/...` atau `/photo/...`, Instagram `/p/...` atau `/reel/...`, Threads `/@username/post/...`. Untuk Instagram, pilih Nama Creator karena link-nya tidak memuat username. Link pendek `vt.tiktok.com` / `vm.tiktok.com` tidak didukung.</small>
+			<small class="form-text text-muted">Gunakan link konten langsung: TikTok `/video/...` atau `/photo/...`, Instagram `/p/...` atau `/reel/...`, Threads `/@username/post/...`. Selain TikTok, konten disimpan ke Nama Creator yang dipilih (satu creator boleh punya banyak link). Link pendek `vt.tiktok.com` / `vm.tiktok.com` tidak didukung.</small>
 		</div>
 
 		<div class="col-md-6">

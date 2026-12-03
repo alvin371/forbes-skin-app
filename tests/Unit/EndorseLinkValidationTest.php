@@ -15,11 +15,13 @@ require_once __DIR__ . '/../../application/helpers/social_platform_helper.php';
  */
 final class EndorseLinkValidationTest extends TestCase
 {
-    public function testTiktokAndThreadsResolveUsernameFromUrl(): void
+    public function testOnlyTiktokResolvesInfluencerFromUrl(): void
     {
         $this->assertTrue(platform_requires_username_from_url('Tiktok'));
-        $this->assertTrue(platform_requires_username_from_url('Threads'));
-        $this->assertTrue(platform_requires_username_from_url('threads'));
+        // Threads uses the selected influencer (one influencer, many posts); its URL
+        // handle is still extractable as a fallback.
+        $this->assertFalse(platform_requires_username_from_url('Threads'));
+        $this->assertFalse(platform_requires_username_from_url('threads'));
 
         $this->assertSame(
             'creator',
