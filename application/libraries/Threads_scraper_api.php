@@ -4,7 +4,7 @@ defined('BASEPATH') || exit('No direct script access allowed');
 
 /**
  * Client for the Acneno async social scraper. This is deliberately Threads-only:
- * Instagram remains on Instagram_rapid_api and TikTok keeps its existing worker.
+ * Instagram uses Instagram_socialholmes_api (RapidAPI fallback) and TikTok keeps its existing worker.
  */
 class Threads_scraper_api
 {

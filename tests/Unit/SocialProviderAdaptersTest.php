@@ -13,6 +13,7 @@ if (! function_exists('env')) {
 }
 
 require_once __DIR__ . '/../../application/libraries/Instagram_rapid_api.php';
+require_once __DIR__ . '/../../application/libraries/Instagram_socialholmes_api.php';
 require_once __DIR__ . '/../../application/libraries/Threads_api.php';
 require_once __DIR__ . '/../../application/helpers/social_platform_helper.php';
 
@@ -45,6 +46,49 @@ final class SocialProviderAdaptersTest extends TestCase
         $this->assertSame(20, $post['data']['like']);
         $this->assertNull($post['data']['view']);
         $this->assertSame(['like', 'comment'], $post['stats_fields']);
+    }
+
+    public function testSocialHolmesPollsRunAndNormalizesPost(): void
+    {
+        $api        = new InstagramSocialHolmesProbe(['base_url' => 'https://sh.invalid', 'key' => 'test-key', 'timeout' => 30, 'poll_interval' => 0]);
+        $api->calls = [
+            ['status' => true, 'http_status' => 202, 'data' => ['id' => 'run-1', 'status' => 'queued']],
+            ['status' => true, 'http_status' => 200, 'data' => ['id' => 'run-1', 'status' => 'running']],
+            ['status' => true, 'http_status' => 200, 'data' => ['id' => 'run-1', 'status' => 'succeeded']],
+            ['status' => true, 'http_status' => 200, 'data' => ['results' => [[
+                'id' => '99', 'shortcode' => 'ABC123', 'type' => 'video', 'like_count' => 20,
+                'comment_count' => 3, 'share_count' => 4, 'taken_at' => '2026-12-01T10:00:00Z',
+                'thumbnail_url' => 'https://cdn.test/post.jpg', 'video_versions' => [['url' => 'https://cdn.test/v.mp4']],
+            ]]]],
+        ];
+
+        $post = $api->post('https://www.instagram.com/reel/ABC123/?igsh=x');
+
+        $this->assertTrue($post['status']);
+        $this->assertSame(['POST', '/scrape/instagram/post', ['parameters' => ['shortcode' => 'ABC123'], 'limit' => 1]], $api->sent[0]);
+        $this->assertSame('99', $post['data']['content_id']);
+        $this->assertSame(20, $post['data']['like']);
+        $this->assertSame(4, $post['data']['share']);
+        $this->assertNull($post['data']['view']);
+        $this->assertSame('video', $post['data']['media_type']);
+        $this->assertSame(['like', 'comment', 'share'], $post['stats_fields']);
+        $this->assertSame('instagram_socialholmes', $post['stats_source']);
+    }
+
+    public function testSocialHolmesMapsRunFailuresAndMissingConfig(): void
+    {
+        $api        = new InstagramSocialHolmesProbe(['base_url' => 'https://sh.invalid', 'key' => 'test-key', 'timeout' => 30, 'poll_interval' => 0]);
+        $api->calls = [
+            ['status' => true, 'http_status' => 202, 'data' => ['id' => 'run-2', 'status' => 'queued']],
+            ['status' => true, 'http_status' => 200, 'data' => ['id' => 'run-2', 'status' => 'failed', 'failure_reason' => 'private_account']],
+        ];
+        $this->assertSame('permanent', $api->profile('creator')['error_class']);
+
+        $this->assertSame('', Instagram_socialholmes_api::shortcodeFromUrl('https://www.instagram.com/creator/'));
+        $this->assertSame('XYZ', Instagram_socialholmes_api::shortcodeFromUrl('instagram.com/creator/p/XYZ/'));
+
+        $unconfigured = new Instagram_socialholmes_api(['base_url' => 'https://sh.invalid', 'key' => '', 'timeout' => 30]);
+        $this->assertSame('config', $unconfigured->posts('creator')['error_class']);
     }
 
     public function testThreadsMetricsMapRepliesAndRepostsPlusQuotes(): void
@@ -146,6 +190,19 @@ final class InstagramRapidApiProbe extends Instagram_rapid_api
     protected function request(string $path, array $query = []): array
     {
         return array_shift($this->responses);
+    }
+}
+
+final class InstagramSocialHolmesProbe extends Instagram_socialholmes_api
+{
+    public $calls = [];
+    public $sent  = [];
+
+    protected function call(string $method, string $path = '', array $body = []): array
+    {
+        $this->sent[] = [$method, $path, $body];
+
+        return array_shift($this->calls);
     }
 }
 

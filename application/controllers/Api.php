@@ -2843,7 +2843,7 @@ class Api extends CI_Controller
                     $username = str_replace('@', '', $username);
                     $response = $this->template->get_post_list($query['type'], $username);
                 } else {
-                    $response = $this->template->get_post_list($query['type'], $response['data']['account_id']);
+                    $response = $this->template->get_post_list($query['type'], $query['type'] == 'Instagram' ? $response['data']['username'] : $response['data']['account_id']);
                 }
 
                 if ($response['status'] == false) {

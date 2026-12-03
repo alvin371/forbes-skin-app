@@ -1404,7 +1404,7 @@ class Template
         $CI->db->update($table, $profileUpdate, ['id' => $entityId]);
 
         // Step 3: Get post list for engagement metrics
-        $postLookup = $type === 'Tiktok'
+        $postLookup = in_array($type, ['Tiktok', 'Instagram'], true)
             ? strval($profileData['username'] ?? '')
             : strval($profileData['account_id'] ?? '');
         $postResult = $this->get_post_list($type, $postLookup, intval($entityId));
@@ -1530,8 +1530,7 @@ class Template
 
         $CI =& get_instance();
         if ($type == "Instagram") {
-            $CI->load->library('Instagram_rapid_api');
-            return $CI->instagram_rapid_api->profile($username);
+            return $this->instagram_fetch('profile', $username);
         }
 
         if ($type == "Threads") {
@@ -1543,6 +1542,30 @@ class Template
             "msg" => "Platform belum tersedia",
             "data" => []
         ];
+    }
+
+    /**
+     * Instagram provider: SocialHolmes by default, RapidAPI as fallback when it is
+     * configured and SocialHolmes failed for a non-permanent reason.
+     * $arg is a username (profile/posts) or a content URL (post).
+     */
+    function instagram_fetch(string $method, string $arg): array
+    {
+        $CI =& get_instance();
+        $CI->load->library('Instagram_socialholmes_api');
+        $result = $CI->instagram_socialholmes_api->$method($arg);
+        if (!empty($result['status']) || ($result['error_class'] ?? '') === 'permanent'
+            || trim((string) env('INSTAGRAM_RAPIDAPI_KEY', '')) === '') {
+            return $result;
+        }
+
+        $CI->load->library('Instagram_rapid_api');
+        if ($method !== 'posts') {
+            return $CI->instagram_rapid_api->$method($arg);
+        }
+        // RapidAPI lists posts by account id, so resolve it from the username first.
+        $profile = $CI->instagram_rapid_api->profile($arg);
+        return empty($profile['status']) ? $profile : $CI->instagram_rapid_api->posts(strval($profile['data']['account_id']), 10);
     }
 
     /**
@@ -1620,8 +1643,7 @@ class Template
 
         $CI =& get_instance();
         if ($type === 'Instagram') {
-            $CI->load->library('Instagram_rapid_api');
-            return $CI->instagram_rapid_api->posts(strval($account_id), 10);
+            return $this->instagram_fetch('posts', strval($account_id));
         }
         if ($type === 'Threads') {
             return ["status" => false, "msg" => "Sync profil Threads harus diproses melalui antrian scraper async.", "data" => [], "error_class" => "transient"];
@@ -1694,9 +1716,7 @@ class Template
                 $response["data"] = [];
             }
         } else if ($type == "Instagram") {
-            $CI =& get_instance();
-            $CI->load->library('Instagram_rapid_api');
-            return $CI->instagram_rapid_api->post(strval($url));
+            return $this->instagram_fetch('post', strval($url));
         } else if ($type == "Threads") {
             return [
                 "status" => false,
