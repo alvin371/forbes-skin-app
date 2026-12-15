@@ -90,7 +90,7 @@ final class EndorseRefreshClaimRepository
                    ), 0) AS history_attempt_sequence
             FROM endorse_refresh_queue q
             WHERE q.status = 'pending'
-              AND q.platform != 'Threads'
+              AND q.platform NOT IN ('Threads', 'Instagram')
               AND q.worker_id IS NULL
               AND q.attempts < q.max_attempts
               AND (
@@ -130,7 +130,7 @@ final class EndorseRefreshClaimRepository
             FROM endorse_refresh_queue q
             WHERE q.id = $queueId
               AND q.status = 'pending'
-              AND q.platform != 'Threads'
+              AND q.platform NOT IN ('Threads', 'Instagram')
               AND q.worker_id IS NULL
               AND q.attempts < q.max_attempts
               AND (
@@ -168,7 +168,7 @@ final class EndorseRefreshClaimRepository
         return "
             UPDATE endorse_refresh_queue
             SET status = 'processing', worker_id = '$workerId', claimed_at = '$now', started_at = '$now'
-            WHERE status = 'pending' AND platform != 'Threads' AND worker_id IS NULL
+            WHERE status = 'pending' AND platform NOT IN ('Threads', 'Instagram') AND worker_id IS NULL
               AND (
                     claimed_at IS NULL
                     OR TIMESTAMPDIFF(SECOND, claimed_at, NOW()) >=

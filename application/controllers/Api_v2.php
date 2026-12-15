@@ -8426,6 +8426,28 @@ class Api_v2 extends CI_Controller
     }
 
     /**
+     * Drain the Instagram slice of endorse_refresh_queue (SocialHolmes post + reel feed).
+     * One row at a time, starting rows only within INSTAGRAM_REFRESH_BUDGET_SEC so a run
+     * ends near the scheduler's timeout; the lock keeps overlapping runs out.
+     */
+    function cronjob_instagram_refresh()
+    {
+        header('Content-Type: application/json; charset=utf-8');
+        if (!$this->cron_try_lock('forbes:cronjob_instagram_refresh')) {
+            echo json_encode(['status' => true, 'skipped' => true, 'reason' => 'already_running']);
+            return;
+        }
+        ignore_user_abort(true);
+        set_time_limit(300);
+        $this->load->library('EndorseRefreshQueueService');
+        $this->load->library('InstagramEndorseRefreshService');
+        $limit = EndorseRefreshQueueService::boundedWorkerSetting(env('INSTAGRAM_REFRESH_BATCH_SIZE', 10), 10, 50);
+        $budget = max(5, min(240, intval(env('INSTAGRAM_REFRESH_BUDGET_SEC', 30))));
+        echo json_encode($this->instagramendorserefreshservice->run($limit, $budget));
+        die;
+    }
+
+    /**
      * Worker endpoint: claim a batch of pending endorse-refresh rows for the long-lived
      * Rust consumer (POST /api/endorse-refresh/claim). Returns fetch-ready items; the Rust
      * worker fetches each URL over ISOLATED HTTP/1.1 and posts outcomes back to

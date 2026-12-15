@@ -81,7 +81,7 @@ final class EndorseRefreshScopeAndClaimTest extends TestCase
         $this->assertStringContainsString('SELECT q.*', $sql);
         $this->assertStringContainsString('MAX(a.attempt_no)', $sql);
         $this->assertStringContainsString("q.status = 'pending'", $sql);
-        $this->assertStringContainsString("q.platform != 'Threads'", $sql);
+        $this->assertStringContainsString("q.platform NOT IN ('Threads', 'Instagram')", $sql);
         $this->assertStringContainsString('q.worker_id IS NULL', $sql);
         $this->assertStringContainsString('q.attempts < q.max_attempts', $sql);
         $this->assertStringContainsString('ORDER BY q.priority DESC, q.attempts ASC, q.created_at ASC, q.id ASC', $sql);

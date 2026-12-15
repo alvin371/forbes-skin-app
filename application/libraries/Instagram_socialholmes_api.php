@@ -14,6 +14,12 @@ class Instagram_socialholmes_api extends Instagram_rapid_api
 {
     protected $baseUrl;
     protected $pollInterval;
+    /** Reel feed sizes, smallest first; [] turns the reel lookup off. Read on first use. */
+    protected $reelsLimits;
+    protected $reelsConfig;
+    protected $reelsTtl;
+    protected $reelsDailyCredits;
+    protected $reelsDir;
 
     public function __construct(array $config = [])
     {
@@ -22,6 +28,7 @@ class Instagram_socialholmes_api extends Instagram_rapid_api
         // ponytail: blocking poll inside the request, move to an async queue (like Threads) if runs get slow.
         $this->timeout = max(5, intval($config['timeout'] ?? env('SOCIALHOLMES_TIMEOUT', 45)));
         $this->pollInterval = max(0, floatval($config['poll_interval'] ?? 2));
+        $this->reelsConfig = $config;
     }
 
     public function profile(string $username): array
@@ -61,11 +68,122 @@ class Instagram_socialholmes_api extends Instagram_rapid_api
         $run = $this->run('post', ['shortcode' => $shortcode], 1);
         if (empty($run['status'])) return $run;
         $post = $this->normalizeRow($run['data'][0]);
+        // The post endpoint sends no view count for reels; the account's reel feed does (play_count).
+        if ($post['view'] === null && $post['media_type'] === 'video') {
+            $account = self::accountFromUrl($url) ?: $post['author'];
+            $plays = $account !== '' ? $this->reelPlays($account, $post['shortcode'] ?: $shortcode) : null;
+            if ($plays !== null) $post['view'] = $plays;
+        }
         $fields = ['like', 'comment'];
         if ($post['share'] !== null) $fields[] = 'share';
         if ($post['view'] !== null) $fields[] = 'view';
         return ['status' => true, 'msg' => 'Statistik Instagram ditemukan.', 'data' => $post,
             'stats_fields' => $fields, 'stats_source' => 'instagram_socialholmes', 'http_status' => 200];
+    }
+
+    /** The account in links like instagram.com/{user}/reel/{code}, else ''. */
+    public static function accountFromUrl(string $url): string
+    {
+        return preg_match('~instagram\.com/([A-Za-z0-9_.]+)/(?:p|reels?|tv)/~i', $url, $m) && !in_array(strtolower($m[1]), ['p', 'reel', 'reels', 'tv'], true)
+            ? strtolower($m[1]) : '';
+    }
+
+    /**
+     * Views of one reel from its account's reel feed, or null (keep the last views).
+     *
+     * One feed per account per TTL serves every reel of that account: the smallest limit
+     * first, a bigger one only for a reel not in it. A feed shorter than its limit (or a
+     * gone/private account) is the whole feed, so it is never asked again within the TTL.
+     * Provider failures are not cached. Feeds stop for the day (WIB) at the credit cap.
+     */
+    public function reelPlays(string $account, string $shortcode): ?int
+    {
+        $account = strtolower(ltrim(trim($account), '@'));
+        if ($account === '' || $shortcode === '') return null;
+        $this->loadReelsSettings();
+        if (empty($this->reelsLimits) || !$this->ensureReelsDir()) return null;
+
+        $lock = fopen($this->reelsDir . '/' . md5($account) . '.lock', 'c');
+        if ($lock === false) return null;
+        flock($lock, LOCK_EX);
+        try {
+            $path = $this->reelsDir . '/' . md5($account) . '.json';
+            $entry = is_file($path) ? json_decode((string) file_get_contents($path), true) : null;
+            if (!is_array($entry) || (time() - intval($entry['fetched_at'] ?? 0)) >= $this->reelsTtl) {
+                $entry = ['fetched_at' => 0, 'limit' => 0, 'plays' => []];
+            }
+            if (isset($entry['plays'][$shortcode])) return intval($entry['plays'][$shortcode]);
+
+            foreach ($this->reelsLimits as $limit) {
+                if ($limit <= intval($entry['limit'])) continue;
+                if (!$this->spendReelCredits($limit)) {
+                    log_message('info', 'socialholmes_reels_budget account=' . $account . ' limit=' . $limit);
+                    return null;
+                }
+                $run = $this->run('reels', ['username' => $account], $limit);
+                if (empty($run['status']) && !in_array($run['error_class'] ?? '', ['empty', 'permanent'], true)) {
+                    log_message('error', 'socialholmes_reels_failed account=' . $account . ' msg=' . strval($run['msg'] ?? ''));
+                    return null;
+                }
+                $rows = empty($run['status']) ? [] : $run['data'];
+                $plays = [];
+                foreach ($rows as $row) {
+                    $code = strval($row['shortcode'] ?? '');
+                    if ($code !== '' && isset($row['play_count']) && $row['play_count'] !== '') $plays[$code] = intval($row['play_count']);
+                }
+                $complete = count($rows) < $limit;
+                $entry = [
+                    'fetched_at' => intval($entry['fetched_at']) ?: time(),
+                    'limit' => $complete ? max($limit, end($this->reelsLimits)) : $limit,
+                    'plays' => $plays + $entry['plays'],
+                ];
+                file_put_contents($path, json_encode($entry), LOCK_EX);
+                if (isset($plays[$shortcode])) return $plays[$shortcode];
+            }
+            return null;
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
+    }
+
+    /** Count $limit credits against today's (WIB) reel feed cap; false when over it. */
+    protected function spendReelCredits(int $limit): bool
+    {
+        if ($this->reelsDailyCredits <= 0) return true;
+        $day = (new DateTimeImmutable('now', new DateTimeZone('Asia/Jakarta')))->format('Ymd');
+        $budget = fopen($this->reelsDir . '/budget-' . $day . '.txt', 'c+');
+        if ($budget === false) return false;
+        flock($budget, LOCK_EX);
+        try {
+            $spent = intval(stream_get_contents($budget));
+            if ($spent + $limit > $this->reelsDailyCredits) return false;
+            ftruncate($budget, 0);
+            rewind($budget);
+            fwrite($budget, strval($spent + $limit));
+            return true;
+        } finally {
+            flock($budget, LOCK_UN);
+            fclose($budget);
+        }
+    }
+
+    protected function loadReelsSettings(): void
+    {
+        if ($this->reelsLimits !== null) return;
+        $config = $this->reelsConfig;
+        $limits = $config['reels_limits'] ?? env('SOCIALHOLMES_REELS_LIMITS', '12,40');
+        $limits = array_values(array_unique(array_filter(array_map('intval', is_array($limits) ? $limits : explode(',', (string) $limits)), function ($n) { return $n > 0; })));
+        sort($limits);
+        $this->reelsLimits = $limits;
+        $this->reelsTtl = max(0, intval(floatval($config['reels_ttl_hours'] ?? env('SOCIALHOLMES_REELS_TTL_HOURS', 20)) * 3600));
+        $this->reelsDailyCredits = max(0, intval($config['reels_daily_credits'] ?? env('SOCIALHOLMES_REELS_DAILY_CREDITS', 200)));
+        $this->reelsDir = rtrim((string) ($config['reels_dir'] ?? ((defined('FCPATH') ? FCPATH . 'writable/temp' : sys_get_temp_dir()) . '/socialholmes-reels')), '/');
+    }
+
+    protected function ensureReelsDir(): bool
+    {
+        return is_dir($this->reelsDir) || @mkdir($this->reelsDir, 0775, true) || is_dir($this->reelsDir);
     }
 
     public static function shortcodeFromUrl(string $url): string
@@ -120,6 +238,7 @@ class Instagram_socialholmes_api extends Instagram_rapid_api
         return [
             'content_id' => strval($r['id'] ?? '') !== '' ? strval($r['id']) : $shortcode,
             'shortcode' => $shortcode,
+            'author' => strtolower(strval($r['author']['username'] ?? ($r['owner']['username'] ?? ($r['user']['username'] ?? '')))),
             'like' => intval($r['like_count'] ?? 0),
             'comment' => intval($r['comment_count'] ?? 0),
             'share' => isset($r['share_count']) ? intval($r['share_count']) : null,
