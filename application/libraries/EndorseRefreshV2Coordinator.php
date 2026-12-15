@@ -189,7 +189,7 @@ class EndorseRefreshV2Coordinator
                        COALESCE((SELECT MAX(a.attempt_no) FROM endorse_refresh_queue_attempts a WHERE a.queue_id = q.id), 0) AS history_attempt_sequence
                 FROM `endorse_refresh_queue` q
                 WHERE `status` = 'pending'
-                  AND `platform` != 'Threads'
+                  AND `platform` NOT IN ('Threads', 'Instagram')
                   AND `worker_id` IS NULL
                   AND `attempts` < `max_attempts`
                   AND (`next_attempt_at` IS NULL OR `next_attempt_at` <= NOW(6))

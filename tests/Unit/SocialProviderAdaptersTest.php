@@ -56,7 +56,7 @@ final class SocialProviderAdaptersTest extends TestCase
             ['status' => true, 'http_status' => 200, 'data' => ['id' => 'run-1', 'status' => 'running']],
             ['status' => true, 'http_status' => 200, 'data' => ['id' => 'run-1', 'status' => 'succeeded']],
             ['status' => true, 'http_status' => 200, 'data' => ['results' => [[
-                'id' => '99', 'shortcode' => 'ABC123', 'type' => 'video', 'like_count' => 20,
+                'id'            => '99', 'shortcode' => 'ABC123', 'type' => 'video', 'like_count' => 20,
                 'comment_count' => 3, 'share_count' => 4, 'taken_at' => '2026-12-01T10:00:00Z',
                 'thumbnail_url' => 'https://cdn.test/post.jpg', 'video_versions' => [['url' => 'https://cdn.test/v.mp4']],
             ]]]],
